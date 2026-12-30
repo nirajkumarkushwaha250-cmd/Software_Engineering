@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meeting Room Booking System</title>
+<meta name="claude:search" content="A demo meeting room booking website. People sign in as an employee, room administrator or approver to search rooms, book them, approve requests and manage rooms and users. Plain layout with a teal header.">
+<style>
+:root{--bg:#f3f6f6;--card:#fff;--ink:#152528;--mute:#57696d;--line:#cfdada;--accent:#0b6e6a;--on:#fff;--bad:#a52a2a;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1a1c;--card:#172629;--ink:#e5efee;--mute:#9db1b3;--line:#2e4246;--accent:#55c7bd;--on:#06201f;--bad:#ff9b9b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1a1c;--card:#172629;--ink:#e5efee;--mute:#9db1b3;--line:#2e4246;--accent:#55c7bd;--on:#06201f;--bad:#ff9b9b;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:var(--accent);color:var(--on);padding:14px 20px}header h1{margin:0;font-size:1.3rem}
+main{max-width:900px;margin:auto;padding:20px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+button,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px;max-width:100%}
+button{cursor:pointer}.go,[aria-current]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}label{display:grid;font-size:.85rem;color:var(--mute)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+#msg{color:var(--bad);min-height:1.5em;font-weight:600}h2{font-size:1.15rem}h3{margin:0;font-size:1rem}
+</style>
+</head>
+<body>
+<header><h1>Meeting Room Booking System</h1></header>
+<main><nav id="nav"></nav><div id="msg" role="status"></div><div id="view"></div></main>
+<script>
+const KEY='mrbs-v1',$=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let db={users:[{id:'user',pass:'user123',role:'Employee'},{id:'admin',pass:'admin123',role:'Administrator'},{id:'approver',pass:'approve123',role:'Approver'}],
+rooms:[{id:1,name:'Ganga',cap:6,info:'2nd floor, TV screen'},{id:2,name:'Yamuna',cap:12,info:'1st floor, projector, whiteboard'},{id:3,name:'Narmada',cap:30,info:'Ground floor, projector, video call'}],bookings:[]};
+try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}};
+let me=null,page='',edit=null,q={date:'',start:'10:00',end:'11:00',cap:1};
+const d=new Date();q.date=new Date(d-d.getTimezoneOffset()*6e4+864e5).toISOString().slice(0,10);
+const menus={Employee:['Rooms','My bookings'],Administrator:['Manage rooms','All bookings','Users','Report'],Approver:['Requests']};
+const room=id=>db.rooms.find(r=>r.id===id);
+const active=b=>b.status==='Pending'||b.status==='Approved';
+const clash=(rid,skip)=>db.bookings.find(b=>b.room===rid&&b.id!==skip&&b.date===q.date&&active(b)&&q.start<b.end&&q.end>b.start);
+const badTime=()=>!q.date||!q.start||!q.end?'Choose a date, start time and end time.':q.end<=q.start?'End time must be after start time.':new Date(q.date+'T'+q.start)<new Date()?'Choose a time in the future.':'';
+const say=t=>$('msg').textContent=t;
+const table=(h,rows)=>rows.length?`<div class="box scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`:'<div class="box">Nothing here yet.</div>';
+const btn=(a,id,t)=>`<button data-a="${a}" data-id="${id}">${t}</button>`;
+const inp=(id,label,type,val)=>`<label>${label}<input id="${id}" type="${type}" value="${esc(val)}"></label>`;
+const slot=b=>[esc(room(b.room).name),b.date,b.start+'–'+b.end];
+
+function render(){
+if(!me){$('nav').innerHTML='';$('view').innerHTML=`<div class="box"><h2>Log in</h2><div class="row">${inp('u','Username','text','')}${inp('p','Password','password','')}<button class="go" data-a="login">Log in</button></div><p>Demo accounts: user / user123, admin / admin123, approver / approve123</p></div>`;return}
+$('nav').innerHTML=menus[me.role].map(m=>`<button data-a="nav" data-id="${m}" ${m===page?'aria-current="page"':''}>${m}</button>`).join('')+btn('logout','',`Log out (${esc(me.id)})`);
+let h=`<h2>${page}</h2>`;
+if(page==='Rooms'){
+h+=`<div class="box row">${inp('date','Date','date',q.date)}${inp('start','Start','time',q.start)}${inp('end','End','time',q.end)}${inp('cap','People','number',q.cap)}<button class="go" data-a="search">Search rooms</button></div>`;
+if(edit)h+=`<p>Changing booking #${edit}. Pick a room and time, or ${btn('stop','','keep it as it is')}</p>`;
+const list=db.rooms.filter(r=>r.cap>=q.cap);
+h+=list.map(r=>{const c=clash(r.id,edit);return `<div class="box"><h3>${esc(r.name)}</h3><p>Seats ${r.cap}. ${esc(r.info)}</p>${c?`<p>Booked ${c.start}–${c.end}</p>`:`<button class="go" data-a="book" data-id="${r.id}">${edit?'Move booking here':'Book room'}</button>`}</div>`}).join('')||'<div class="box">No room is large enough. Try fewer people.</div>';
+}else if(page==='My bookings'){
+h+=table(['No.','Room','Date','Time','Status',''],db.bookings.filter(b=>b.user===me.id).map(b=>[b.id,...slot(b),b.status,active(b)?btn('modify',b.id,'Modify')+' '+btn('cancel',b.id,'Cancel'):'']));
+}else if(page==='Manage rooms'){
+const r=room(edit)||{name:'',cap:'',info:''};
+h+=`<div class="box row">${inp('rn','Room name','text',r.name)}${inp('rc','Seats','number',r.cap)}${inp('ri','Details','text',r.info)}<button class="go" data-a="room">${edit?'Save changes':'Add room'}</button></div>`;
+h+=table(['Room','Seats','Details',''],db.rooms.map(r=>[esc(r.name),r.cap,esc(r.info),btn('editroom',r.id,'Edit')]));
+}else if(page==='All bookings'){
+h+=table(['User','Room','Date','Time','Status',''],db.bookings.map(b=>[esc(b.user),...slot(b),b.status,active(b)?btn('cancel',b.id,'Cancel'):'']));
+}else if(page==='Users'){
+h+=`<div class="box row">${inp('nu','Username','text','')}${inp('np','Password','text','')}<label>Role<select id="nr">${Object.keys(menus).map(x=>`<option>${x}</option>`).join('')}</select></label><button class="go" data-a="user">Add user</button></div>`;
+h+=table(['Username','Role',''],db.users.map(u=>[esc(u.id),u.role,u.id===me.id?'':btn('deluser',esc(u.id),'Remove')]));
+}else if(page==='Report'){
+h+=table(['Room','Total','Pending','Approved','Rejected','Cancelled'],db.rooms.map(r=>{const l=db.bookings.filter(b=>b.room===r.id);return [esc(r.name),l.length,...['Pending','Approved','Rejected','Cancelled'].map(s=>l.filter(b=>b.status===s).length)]}));
+}else{
+h+=table(['User','Room','Date','Time','Decision'],db.bookings.filter(b=>b.status==='Pending').map(b=>[esc(b.user),...slot(b),btn('Approved',b.id,'Approve')+' '+btn('Rejected',b.id,'Reject')]));
+}
+$('view').innerHTML=h;
+}
+
+document.addEventListener('click',e=>{
+const t=e.target.closest('[data-a]');if(!t)return;
+const a=t.dataset.a,id=t.dataset.id,v=k=>$(k).value.trim();
+const b=db.bookings.find(x=>x.id===+id);let m='';
+if(page==='Rooms'&&(a==='search'||a==='book')){q={date:v('date'),start:v('start'),end:v('end'),cap:+v('cap')||1};m=badTime()}
+if(a==='login'){me=db.users.find(u=>u.id===v('u')&&u.pass===$('p').value)||null;if(me)page=menus[me.role][0];else m='Wrong username or password.'}
+else if(a==='logout'){me=null;edit=null}
+else if(a==='nav'){page=id;edit=null}
+else if(a==='stop'){edit=null;page='My bookings'}
+else if(a==='book'&&!m){
+const rid=+id;
+if(clash(rid,edit))m='That room is already booked for this time.';
+else if(room(rid).cap<q.cap)m='That room is too small.';
+else{const n=edit||db.bookings.length+1,data={id:n,user:me.id,room:rid,date:q.date,start:q.start,end:q.end,status:'Pending'};
+if(edit)db.bookings[db.bookings.findIndex(x=>x.id===edit)]=data;else db.bookings.push(data);
+edit=null;page='My bookings';m=`Booking #${n} received. It is waiting for approval.`}}
+else if(a==='modify'){edit=b.id;q={date:b.date,start:b.start,end:b.end,cap:1};page='Rooms'}
+else if(a==='cancel'){b.status='Cancelled';m=`Booking #${b.id} cancelled.`}
+else if(a==='Approved'||a==='Rejected'){b.status=a;b.decidedBy=me.id;m=`Booking #${b.id} ${a.toLowerCase()}.`}
+else if(a==='editroom')edit=+id;
+else if(a==='room'){const r={name:v('rn'),cap:+v('rc'),info:v('ri')};
+if(!r.name||r.cap<1)m='Enter a room name and at least 1 seat.';
+else{if(edit)Object.assign(room(edit),r);else db.rooms.push({id:db.rooms.length+1,...r});edit=null;m='Room saved.'}}
+else if(a==='user'){const n=v('nu');
+if(!n||!v('np'))m='Enter a username and password.';
+else if(db.users.some(u=>u.id===n))m='That username already exists.';
+else{db.users.push({id:n,pass:v('np'),role:v('nr')});m='User added.'}}
+else if(a==='deluser'){db.users=db.users.filter(u=>u.id!==id);db.bookings.forEach(x=>{if(x.user===id&&active(x))x.status='Cancelled'});m='User removed.'}
+save();render();say(m);
+});
+render();
+</script>
+</body>
+</html>
